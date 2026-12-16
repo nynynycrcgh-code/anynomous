@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ticket Printer</title>
+<meta name="claude:search" content="A simple tool to design and print parking tickets on Bluetooth thermal printers. Set company details, edit the ticket layout, then print to 58mm or 80mm ESC/POS printers over Web Bluetooth. Similar to a receipt or POS ticket designer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:15px system-ui,Arial,sans-serif}
+nav{display:flex;border-bottom:1px solid #ddd;position:sticky;top:0;background:#fff;z-index:5}
+nav button{flex:1;padding:14px 4px;border:0;background:#fff;font-size:14px;border-bottom:3px solid transparent}
+nav button.on{border-color:#111;font-weight:700}
+main{max-width:900px;margin:auto;padding:14px}section{display:none}section.on{display:block}
+label{display:block;font-size:12px;color:#555;margin:10px 0 3px}
+input,select,textarea{width:100%;padding:10px;border:1px solid #bbb;border-radius:6px;font-size:15px;background:#fff}
+input[type=checkbox]{width:auto}
+button.b{padding:11px 14px;border:1px solid #111;background:#fff;border-radius:6px;font-size:14px;margin:4px 4px 0 0}
+button.p{background:#111;color:#fff}button.big{width:100%;padding:18px;font-size:18px;font-weight:700;margin-top:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:120px}
+.cols{display:grid;grid-template-columns:1fr;gap:16px}@media(min-width:760px){.cols{grid-template-columns:auto 1fr}}
+canvas{border:1px solid #ccc;width:100%}.pv{display:flex;justify-content:center;background:#f4f4f4;padding:8px}
+#st{font-size:13px;margin:8px 0}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#c33;margin-right:6px}.dot.ok{background:#2a2}
+.hint{font-size:12px;color:#666}h3{margin:14px 0 4px}
+</style></head><body>
+<nav><button data-s="co" class="on">1 Company</button><button data-s="de">2 Designer</button><button data-s="pr">3 Print</button></nav>
+<main>
+<section id="co" class="on">
+<h3>Company Settings</h3><div id="coForm"></div>
+<label>Logo</label><input type="file" id="logo" accept="image/*"><button class="b" id="rmLogo">Remove logo</button>
+<button class="b p big" id="saveCo">Save company details</button>
+</section>
+
+<section id="de">
+<h3>Ticket Designer</h3><p class="hint">Tap any line on the ticket to edit it.</p>
+<div class="cols"><div class="pv"><canvas id="dc" style="cursor:pointer"></canvas></div>
+<div><div id="panel" class="hint">Select a field.</div><hr>
+<div class="row"><select id="addSec"><option value="t">Top</option><option value="m">Middle</option><option value="b">Bottom</option></select><input id="addLbl" placeholder="New field label"><button class="b" id="addF">Add field</button></div>
+<label>Hidden / all fields</label><select id="allF"></select>
+<label>QR content (use {ticket} {tran} {plate} {location})</label><input id="qrT">
+<button class="b p big" id="saveT">Save template</button><button class="b" id="resetT">Reset to original</button></div></div>
+</section>
+
+<section id="pr">
+<h3>Print Ticket</h3>
+<div id="st"><span class="dot" id="dot"></span><span id="stx">Not connected</span></div>
+<div class="row"><select id="mode"><option value="ble">Web Bluetooth (BLE)</option><option value="serial">Bluetooth Classic / USB (Web Serial)</option><option value="raw">RawBT app (Android, any printer)</option><option value="ws">Native bridge (WebSocket)</option></select>
+<select id="paper"><option value="384">58 mm</option><option value="576">80 mm</option></select></div>
+<input id="bridge" placeholder="ws://localhost:9100 (bridge mode)" style="margin-top:6px"><input id="uuid" placeholder="Optional: custom BLE service UUID (if printer not found)" style="margin-top:6px">
+<button class="b" id="con">Connect</button><button class="b" id="dis">Disconnect</button><button class="b" id="test">Test print</button>
+<div class="cols"><div><div id="prForm"></div><button class="b" id="gen">Generate new ticket</button></div>
+<div class="pv"><canvas id="pc"></canvas></div></div>
+<button class="b p big" id="print">PRINT TICKET</button><button class="b big" id="reprint">Reprint last ticket</button>
+<p class="hint"><b>BLE printers:</b> Chrome/Edge over HTTPS, Web Bluetooth mode. <b>Classic Bluetooth printers:</b> on Android install the free RawBT app, pair the printer in RawBT, choose "RawBT app" here; on desktop pair in system Bluetooth and use Web Serial. <b>iOS / other:</b> use a local bridge that accepts binary WebSocket messages and writes them to the printer.</p>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const DV={dup:'DUPLICATE',head:'VEHICLE ASSESSMENT',cname:'Company Name',csub:'Business description',caddr:'Company address',phone:'',email:'',branch:'',location:'Marina Mall',station:'Main Station',ticket:'1331115',device:'864880044085975',tran:'591796129623008',park:'2026-12-01 16:53:43',plate:'9@68844 Abu Dhabi',card:'Standard',staff:'',space:'',qr:'{ticket}|{tran}|{plate}|{location}'};
+const F=(sec,key,label,o={})=>({id:sec+key,sec,key,label,kind:'text',size:11,b:0,show:1,al:'l',auto:'',...o});
+const DF=()=>[F('t','dup','',{size:12,b:1,al:'c'}),F('t','logo','',{kind:'logo',al:'c'}),F('t','cname','',{size:15,b:1,al:'c'}),F('t','csub','',{size:9,al:'c'}),F('t','qr','',{kind:'qr',al:'c'}),
+F('t','location','Location'),F('t','station','Station'),F('t','ticket','',{size:22,b:1,auto:'ticket'}),F('t','device','Device ID',{size:10}),F('t','tran','Tran ID',{size:10,auto:'tran'}),F('t','park','Park at',{size:10,auto:'dt'}),F('t','plate','',{size:16}),F('t','card','Card Type'),F('t','staff','Staff ID',{kind:'line'}),F('t','space','Space',{kind:'line'}),
+F('m','head','',{size:13,b:1,al:'c'}),F('m','car','',{kind:'car'}),
+F('b','dup','',{size:12,b:1,al:'c'}),F('b','cname','',{size:15,b:1,al:'c'}),F('b','csub','',{size:9,al:'c'}),F('b','caddr','',{size:9,al:'c'}),F('b','phone','Tel',{size:9,al:'c',show:0}),F('b','email','',{size:9,al:'c',show:0}),F('b','branch','Branch',{size:9,al:'c',show:0}),
+F('b','location','Location'),F('b','station','Station'),F('b','ticket','',{size:22,b:1,auto:'ticket'}),F('b','device','Device ID',{size:10}),F('b','tran','Tran ID',{size:10,auto:'tran'}),F('b','park','Park at',{size:10,auto:'dt'}),F('b','plate','',{size:16})];
+let S;try{S=JSON.parse(localStorage.tp1)}catch(e){}
+S=S||{};S.vals={...DV,...S.vals};S.fields=S.fields||DF();S.paper=S.paper||384;S.mode=S.mode||'ble';S.bridge=S.bridge||'ws://localhost:9100';S.counter=S.counter||1331115;S.logo=S.logo||'';
+const save=()=>{try{localStorage.tp1=JSON.stringify(S)}catch(e){alert('Storage full: use a smaller logo')}};
+const COK=[['cname','Company name'],['csub','Business description'],['caddr','Address'],['phone','Phone'],['email','Email'],['branch','Branch name'],['location','Location'],['station','Station']];
+let logoImg=null;const loadLogo=()=>{if(S.logo){logoImg=new Image();logoImg.onload=refresh;logoImg.src=S.logo}else logoImg=null};
+let hits=[],sel=null;
+
+// ---------- renderer ----------
+function qrMods(t){const q=qrcode(0,'M');q.addData(t);q.make();return q}
+function sub(t){const v=S.vals;return t.replace(/\{(\w+)\}/g,(m,k)=>v[k]??'')}
+function wrap(c,t,mw){const out=[];t.split('\n').forEach(p=>{let l='';p.split(' ').forEach(w=>{const n=l?l+' '+w:w;if(c.measureText(n).width>mw&&l){out.push(l);l=w}else l=n});out.push(l)});return out}
+function rr(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r);c.stroke()}
+const CARI=new Image();CARI.onload=()=>refresh();CARI.src='data:image/png;base64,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';
+function car(c,x,y,w,h,s){if(CARI.complete&&CARI.naturalWidth)c.drawImage(CARI,x,y,w,h)}
+function render(){const W=+S.paper,s=W/384,pad=10*s,v=S.vals,cv=document.createElement('canvas');cv.width=W;cv.height=4000*s;
+const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,cv.height);c.fillStyle='#000';c.textBaseline='top';hits=[];let y=8*s;
+for(const sec of['t','m','b']){for(const f of S.fields.filter(f=>f.sec===sec&&f.show)){const y0=y,val=sub(v[f.key]??'');
+const ax=f.al=='c'?W/2:f.al=='r'?W-pad:pad;c.textAlign=f.al=='c'?'center':f.al=='r'?'right':'left';
+if(f.kind=='qr'){const q=qrMods(sub(v.qr)),n=q.getModuleCount(),sz=Math.floor(W*.68/n)*n,m=sz/n,x0=(W-sz)/2;for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))c.fillRect(x0+k*m,y+r*m,m+.5,m+.5);y+=sz+8*s}
+else if(f.kind=='logo'){if(logoImg&&logoImg.complete){const w=Math.min(W*.5,logoImg.width*s),h=w*logoImg.height/logoImg.width;c.drawImage(logoImg,(W-w)/2,y,w,h);y+=h+6*s}else continue}
+else if(f.kind=='car'){const w=W-2*pad,h=w*322/460;car(c,pad,y,w,h,s);y+=h+8*s}
+else{const fs=f.size*s;c.font=(f.b?'bold ':'')+fs+'px Arial,sans-serif';
+if(f.kind=='line'&&!val){c.textAlign='left';c.fillText(f.label,pad,y);const lw=c.measureText(f.label).width;c.lineWidth=s;c.beginPath();c.moveTo(pad+lw+8*s,y+fs);c.lineTo(W-pad,y+fs);c.stroke();y+=fs*1.5}
+else{const t=(f.label?f.label+': ':'')+val;if(!t.trim()){continue}wrap(c,t,W-2*pad).forEach(l=>{c.fillText(l,ax,y);y+=fs*1.25});y+=fs*.2}}
+hits.push({id:f.id,y0,y1:y})}
+y+=(sec=='m'?6:14)*s}
+const o=document.createElement('canvas');o.width=W;o.height=Math.ceil(y);o.getContext('2d').drawImage(cv,0,0);return o}
+function refresh(){const c=render();for(const id of['dc','pc']){const e=$('#'+id);e.width=c.width;e.height=c.height;e.getContext('2d').drawImage(c,0,0);e.style.maxWidth=c.width+'px'}
+const d=$('#dc'),k=d.getContext('2d');if(sel){const h=hits.find(h=>h.id==sel);if(h){k.fillStyle='rgba(0,120,255,.18)';k.fillRect(0,h.y0,d.width,h.y1-h.y0)}}}
+
+// ---------- ESC/POS ----------
+function escpos(c,cut=true){const w=c.width,hb=w/8,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,out=[0x1b,0x40];
+for(let y0=0;y0<h;y0+=128){const bh=Math.min(128,h-y0);out.push(0x1d,0x76,0x30,0,hb&255,hb>>8,bh&255,bh>>8);
+for(let y=y0;y<y0+bh;y++)for(let b=0;b<hb;b++){let by=0;for(let i=0;i<8;i++){const p=(y*w+b*8+i)*4;if((d[p]*.3+d[p+1]*.59+d[p+2]*.11)<140)by|=128>>i}out.push(by)}}
+out.push(0x1b,0x64,cut?5:3);if(cut)out.push(0x1d,0x56,0x42,0);return new Uint8Array(out)}
+
+// ---------- connection ----------
+let dev,chr,ws;const SV=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ffe5-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000ff80-0000-1000-8000-00805f9b34fb','0000ffb0-0000-1000-8000-00805f9b34fb'];let sp,sw;
+const on=()=>S.mode=='raw'||!!sw||!!(chr&&dev?.gatt?.connected)||(ws&&ws.readyState==1);
+function stat(t){$('#dot').className='dot'+(on()?' ok':'');$('#stx').textContent=t||(S.mode=='raw'?'RawBT mode: no pairing needed here':on()?'Connected'+(sw?' (serial)':dev?': '+dev.name:' (bridge)'):'Not connected')}
+async function connect(){try{stat('Connecting...');
+if(S.mode=='ws'){ws=new WebSocket(S.bridge);ws.binaryType='arraybuffer';await new Promise((ok,no)=>{ws.onopen=ok;ws.onerror=()=>no(Error('Bridge not reachable at '+S.bridge))});ws.onclose=()=>{ws=null;stat()}}
+else if(S.mode=='serial'){if(!navigator.serial)throw Error('Web Serial not supported. Use desktop Chrome/Edge, pair the printer in system Bluetooth first.');sp=await navigator.serial.requestPort();await sp.open({baudRate:115200,bufferSize:4096});sw=sp.writable.getWriter()}
+else if(S.mode=='raw'){}
+else{if(!navigator.bluetooth)throw Error('Web Bluetooth not supported here. Use Chrome/Edge on HTTPS, or the bridge mode.');
+dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[...SV,...($('#uuid').value.trim()?[$('#uuid').value.trim().toLowerCase()]:[])]});dev.addEventListener('gattserverdisconnected',()=>{chr=null;stat()});
+const g=await dev.gatt.connect();chr=null;for(const sv of await g.getPrimaryServices()){for(const ch of await sv.getCharacteristics())if(ch.properties.write||ch.properties.writeWithoutResponse){chr=ch;break}if(chr)break}
+if(!chr)throw Error('No writable printer channel found (Classic-only printer? use the bridge)')}
+stat()}catch(e){stat('Error: '+e.message)}}
+function disc(){try{sw&&sw.releaseLock();sp&&sp.close()}catch(e){}sw=sp=null;try{dev?.gatt?.connected&&dev.gatt.disconnect()}catch(e){}chr=null;ws?.close();ws=null;stat()}
+async function send(b){if(S.mode=='raw'){let t='';for(let i=0;i<b.length;i+=8192)t+=String.fromCharCode.apply(null,b.subarray(i,i+8192));location.href='rawbt:base64,'+btoa(t);return}
+if(!on())await connect();if(!on())return;
+if(sw){for(let i=0;i<b.length;i+=512){await sw.write(b.slice(i,i+512));await new Promise(r=>setTimeout(r,10))}return}
+if(ws)return ws.send(b);for(let i=0;i<b.length;i+=100){const p=b.slice(i,i+100);if(chr.properties.writeWithoutResponse)await chr.writeValueWithoutResponse(p);else await chr.writeValue(p);await new Promise(r=>setTimeout(r,25))}}
+async function printCanvas(c){stat('Printing...');try{await send(escpos(c));stat()}catch(e){stat('Print error: '+e.message)}}
+
+// ---------- UI ----------
+$$('nav button').forEach(b=>b.onclick=()=>{$$('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.s).classList.add('on');if(b.dataset.s=='pr')buildPr();refresh()});
+function inp(k,l,ta){const i=document.createElement('div');i.innerHTML=`<label>${l}</label><input data-k="${k}">`;const e=i.querySelector('input');e.value=S.vals[k]??'';e.oninput=()=>{S.vals[k]=e.value;refresh()};return i}
+const coForm=$('#coForm');COK.forEach(([k,l])=>coForm.append(inp(k,l)));
+$('#logo').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const m=Math.min(1,300/im.width),c=document.createElement('canvas');c.width=im.width*m;c.height=im.height*m;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);S.logo=c.toDataURL('image/png');loadLogo();save()};im.src=r.result};r.readAsDataURL(f)};
+$('#rmLogo').onclick=()=>{S.logo='';logoImg=null;save();refresh()};
+$('#saveCo').onclick=()=>{save();alert('Company details saved')};
+
+function allF(){$('#allF').innerHTML='<option value="">Select a field...</option>'+S.fields.map(f=>`<option value="${f.id}">${{t:'Top',m:'Mid',b:'Bottom'}[f.sec]}: ${f.label||f.key}${f.show?'':' (hidden)'}</option>`).join('')}
+function panel(){const f=S.fields.find(f=>f.id==sel),p=$('#panel');if(!f){p.innerHTML='Select a field.';return}
+const txt=f.kind=='text'||f.kind=='line';
+p.innerHTML=`<b>${f.sec.toUpperCase()}: ${f.key}</b>`+(txt?`<label>Label</label><input id="e_l" value="${f.label.replace(/"/g,'&quot;')}"><label>Value (shared with same field in other sections)</label><textarea id="e_v" rows="2"></textarea>
+<div class="row"><div><label>Font size</label><input id="e_s" type="number" min="6" max="48" value="${f.size}"></div><div><label>Align</label><select id="e_a"><option value="l">Left</option><option value="c">Center</option><option value="r">Right</option></select></div>
+<div><label>Auto</label><select id="e_u"><option value="">None</option><option value="dt">Date &amp; time</option><option value="ticket">Ticket number</option><option value="tran">Transaction ID</option></select></div></div>
+<label><input type="checkbox" id="e_b"> Bold</label>`:'')+`<label><input type="checkbox" id="e_h"> Show</label>
+<button class="b" id="e_up">Move up</button><button class="b" id="e_dn">Move down</button>`+(f.custom?'<button class="b" id="e_x">Delete</button>':'');
+const g=id=>$(id);if(txt){g('#e_v').value=S.vals[f.key]??'';g('#e_a').value=f.al;g('#e_u').value=f.auto;g('#e_b').checked=!!f.b;
+g('#e_l').oninput=e=>{f.label=e.target.value;refresh()};g('#e_v').oninput=e=>{S.vals[f.key]=e.target.value;refresh()};g('#e_s').oninput=e=>{f.size=+e.target.value||11;refresh()};
+g('#e_a').onchange=e=>{f.al=e.target.value;refresh()};g('#e_u').onchange=e=>{f.auto=e.target.value};g('#e_b').onchange=e=>{f.b=e.target.checked?1:0;refresh()}}
+g('#e_h').checked=!!f.show;g('#e_h').onchange=e=>{f.show=e.target.checked?1:0;allF();refresh()};
+const mv=d=>{const a=S.fields,i=a.indexOf(f),j=i+d;if(a[j]&&a[j].sec==f.sec){[a[i],a[j]]=[a[j],a[i]];allF();refresh()}};g('#e_up').onclick=()=>mv(-1);g('#e_dn').onclick=()=>mv(1);
+if(f.custom)g('#e_x').onclick=()=>{S.fields=S.fields.filter(x=>x!=f);sel=null;allF();panel();refresh()}}
+$('#dc').onclick=e=>{const r=e.target.getBoundingClientRect(),y=(e.clientY-r.top)*e.target.height/r.height,h=hits.find(h=>y>=h.y0&&y<h.y1);if(h){sel=h.id;panel();refresh();if(innerWidth<760)$('#panel').scrollIntoView({behavior:'smooth'})}};
+$('#allF').onchange=e=>{sel=e.target.value||null;panel();refresh()};
+$('#addF').onclick=()=>{const l=$('#addLbl').value.trim();if(!l)return;const k='x'+Date.now();S.vals[k]='';const sec=$('#addSec').value,f=F(sec,k,l,{custom:1});const i=S.fields.map(x=>x.sec).lastIndexOf(sec);S.fields.splice(i+1,0,f);sel=f.id;$('#addLbl').value='';allF();panel();refresh()};
+$('#qrT').value=S.vals.qr;$('#qrT').oninput=e=>{S.vals.qr=e.target.value;refresh()};
+$('#saveT').onclick=()=>{save();alert('Template saved')};
+$('#resetT').onclick=()=>{if(confirm('Restore the original ticket layout?')){S.fields=DF();sel=null;allF();panel();refresh();save()}};
+
+const pf=$('#prForm');
+function buildPr(){pf.innerHTML='';const seen=new Set();S.fields.filter(f=>(f.kind=='text'||f.kind=='line')&&f.key!='dup'&&f.key!='head').forEach(f=>{if(seen.has(f.key))return;seen.add(f.key);pf.append(inp(f.key,f.label||COK.find(c=>c[0]==f.key)?.[1]||(f.key=='ticket'?'Ticket number':f.key=='plate'?'Vehicle registration / ID':f.key)))})}
+function pad(n){return String(n).padStart(2,'0')}
+function gen(){const d=new Date();S.counter++;S.fields.forEach(f=>{if(f.auto=='ticket')S.vals[f.key]=String(S.counter);if(f.auto=='tran')S.vals[f.key]=String(Math.floor(Math.random()*9e14+1e14));if(f.auto=='dt')S.vals[f.key]=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`});save();buildPr();refresh()}
+$('#gen').onclick=gen;
+$('#print').onclick=async()=>{save();const c=render();try{localStorage.last=JSON.stringify(S.vals)}catch(e){}await printCanvas(c)};
+$('#reprint').onclick=async()=>{let l;try{l=JSON.parse(localStorage.last)}catch(e){}if(!l)return alert('No ticket printed yet');const cur=S.vals;S.vals=l;const c=render();S.vals=cur;await printCanvas(c)};
+$('#test').onclick=async()=>{const W=+S.paper,c=document.createElement('canvas');c.width=W;c.height=160;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,160);x.fillStyle='#000';x.font='bold 26px Arial';x.textAlign='center';x.fillText('TEST PRINT',W/2,30);x.font='16px Arial';x.fillText(W==384?'58 mm':'80 mm',W/2,70);x.lineWidth=2;x.strokeRect(2,2,W-4,150);await printCanvas(c)};
+$('#con').onclick=connect;$('#dis').onclick=disc;
+$('#mode').value=S.mode;if(S.mode=='raw')$('#dis').style.opacity=.5;$('#paper').value=S.paper;$('#bridge').value=S.bridge;
+$('#mode').onchange=e=>{disc();S.mode=e.target.value;save()};$('#paper').onchange=e=>{S.paper=+e.target.value;save();refresh()};$('#bridge').onchange=e=>{S.bridge=e.target.value;save()};
+allF();loadLogo();refresh();stat();
+</script></body></html>
