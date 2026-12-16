@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Ticket Printer</title>
 <meta name="claude:search" content="A simple tool to design and print parking tickets on Bluetooth thermal printers. Set company details, edit the ticket layout, then print to 58mm or 80mm ESC/POS printers over Web Bluetooth. Similar to a receipt or POS ticket designer.">
@@ -26,7 +27,6 @@ canvas{border:1px solid #ccc;width:100%}.pv{display:flex;justify-content:center;
 <main>
 <section id="co" class="on">
 <h3>Company Settings</h3><div id="coForm"></div>
-<label>Logo</label><input type="file" id="logo" accept="image/*"><button class="b" id="rmLogo">Remove logo</button>
 <button class="b p big" id="saveCo">Save company details</button>
 </section>
 
@@ -45,9 +45,10 @@ canvas{border:1px solid #ccc;width:100%}.pv{display:flex;justify-content:center;
 <div id="st"><span class="dot" id="dot"></span><span id="stx">Not connected</span></div>
 <div class="row"><select id="mode"><option value="ble">Web Bluetooth (BLE)</option><option value="serial">Bluetooth Classic / USB (Web Serial)</option><option value="raw">RawBT app (Android, any printer)</option><option value="ws">Native bridge (WebSocket)</option></select>
 <select id="paper"><option value="384">58 mm</option><option value="576">80 mm</option></select></div>
+<div class="row" style="margin-top:6px"><select id="imode"><option value="gs">Print mode: standard (GS v 0)</option><option value="star">Print mode: older printers (ESC *)</option></select><label style="margin:10px 0 0"><input type="checkbox" id="cut"> Printer has a cutter</label></div>
 <input id="bridge" placeholder="ws://localhost:9100 (bridge mode)" style="margin-top:6px"><input id="uuid" placeholder="Optional: custom BLE service UUID (if printer not found)" style="margin-top:6px">
 <button class="b" id="con">Connect</button><button class="b" id="dis">Disconnect</button><button class="b" id="test">Test print</button>
-<div class="cols"><div><div id="prForm"></div><button class="b" id="gen">Generate new ticket</button></div>
+<div class="cols"><div><div id="prForm"></div><button class="b" id="gen">New Device ID / Tran ID</button></div>
 <div class="pv"><canvas id="pc"></canvas></div></div>
 <button class="b p big" id="print">PRINT TICKET</button><button class="b big" id="reprint">Reprint last ticket</button>
 <p class="hint"><b>BLE printers:</b> Chrome/Edge over HTTPS, Web Bluetooth mode. <b>Classic Bluetooth printers:</b> on Android install the free RawBT app, pair the printer in RawBT, choose "RawBT app" here; on desktop pair in system Bluetooth and use Web Serial. <b>iOS / other:</b> use a local bridge that accepts binary WebSocket messages and writes them to the printer.</p>
@@ -57,14 +58,14 @@ canvas{border:1px solid #ccc;width:100%}.pv{display:flex;justify-content:center;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const DV={dup:'DUPLICATE',head:'VEHICLE ASSESSMENT',cname:'Company Name',csub:'Business description',caddr:'Company address',phone:'',email:'',branch:'',location:'Marina Mall',station:'Main Station',ticket:'1331115',device:'864880044085975',tran:'591796129623008',park:'2026-12-01 16:53:43',plate:'9@68844 Abu Dhabi',card:'Standard',staff:'',space:'',qr:'{ticket}|{tran}|{plate}|{location}'};
 const F=(sec,key,label,o={})=>({id:sec+key,sec,key,label,kind:'text',size:11,b:0,show:1,al:'l',auto:'',...o});
-const DF=()=>[F('t','dup','',{size:12,b:1,al:'c'}),F('t','logo','',{kind:'logo',al:'c'}),F('t','cname','',{size:15,b:1,al:'c'}),F('t','csub','',{size:9,al:'c'}),F('t','qr','',{kind:'qr',al:'c'}),
-F('t','location','Location'),F('t','station','Station'),F('t','ticket','',{size:22,b:1,auto:'ticket'}),F('t','device','Device ID',{size:10}),F('t','tran','Tran ID',{size:10,auto:'tran'}),F('t','park','Park at',{size:10,auto:'dt'}),F('t','plate','',{size:16}),F('t','card','Card Type'),F('t','staff','Staff ID',{kind:'line'}),F('t','space','Space',{kind:'line'}),
+const DF=()=>[F('t','dup','',{size:12,b:1,al:'c'}),F('t','cname','',{size:15,b:1,al:'c'}),F('t','csub','',{size:9,al:'c'}),F('t','qr','',{kind:'qr',al:'c'}),
+F('t','location','Location'),F('t','station','Station'),F('t','ticket','',{size:22,b:1}),F('t','device','Device ID',{size:10,auto:'dev'}),F('t','tran','Tran ID',{size:10,auto:'tran'}),F('t','park','Park at',{size:10}),F('t','plate','',{size:16}),F('t','card','Card Type'),F('t','staff','Staff ID',{kind:'line'}),F('t','space','Space',{kind:'line'}),
 F('m','head','',{size:13,b:1,al:'c'}),F('m','car','',{kind:'car'}),
 F('b','dup','',{size:12,b:1,al:'c'}),F('b','cname','',{size:15,b:1,al:'c'}),F('b','csub','',{size:9,al:'c'}),F('b','caddr','',{size:9,al:'c'}),F('b','phone','Tel',{size:9,al:'c',show:0}),F('b','email','',{size:9,al:'c',show:0}),F('b','branch','Branch',{size:9,al:'c',show:0}),
-F('b','location','Location'),F('b','station','Station'),F('b','ticket','',{size:22,b:1,auto:'ticket'}),F('b','device','Device ID',{size:10}),F('b','tran','Tran ID',{size:10,auto:'tran'}),F('b','park','Park at',{size:10,auto:'dt'}),F('b','plate','',{size:16})];
-let S;try{S=JSON.parse(localStorage.tp1)}catch(e){}
-S=S||{};S.vals={...DV,...S.vals};S.fields=S.fields||DF();S.paper=S.paper||384;S.mode=S.mode||'ble';S.bridge=S.bridge||'ws://localhost:9100';S.counter=S.counter||1331115;S.logo=S.logo||'';
-const save=()=>{try{localStorage.tp1=JSON.stringify(S)}catch(e){alert('Storage full: use a smaller logo')}};
+F('b','location','Location'),F('b','station','Station'),F('b','ticket','',{size:22,b:1}),F('b','device','Device ID',{size:10,auto:'dev'}),F('b','tran','Tran ID',{size:10,auto:'tran'}),F('b','park','Park at',{size:10}),F('b','plate','',{size:16})];
+let S;try{S=JSON.parse(localStorage.tp2)}catch(e){}
+S=S||{};S.vals={...DV,...S.vals};S.fields=(S.fields||DF()).filter(f=>f.kind!='logo');S.imode=S.imode||'gs';S.paper=S.paper||384;S.mode=S.mode||'ble';S.bridge=S.bridge||'ws://localhost:9100';S.counter=S.counter||1331115;S.logo=S.logo||'';
+const save=()=>{try{localStorage.tp2=JSON.stringify(S)}catch(e){alert('Storage full: use a smaller logo')}};
 const COK=[['cname','Company name'],['csub','Business description'],['caddr','Address'],['phone','Phone'],['email','Email'],['branch','Branch name'],['location','Location'],['station','Station']];
 let logoImg=null;const loadLogo=()=>{if(S.logo){logoImg=new Image();logoImg.onload=refresh;logoImg.src=S.logo}else logoImg=null};
 let hits=[],sel=null;
@@ -107,37 +108,40 @@ function refresh(){const c=render();for(const id of['dc','pc']){const e=$('#'+id
 const d=$('#dc'),k=d.getContext('2d');if(sel){const h=hits.find(h=>h.id==sel);if(h){k.fillStyle='rgba(0,120,255,.18)';k.fillRect(0,h.y0,d.width,h.y1-h.y0)}}}
 
 // ---------- ESC/POS ----------
-function escpos(c,cut=true){const w=c.width,hb=w/8,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,out=[0x1b,0x40];
-for(let y0=0;y0<h;y0+=128){const bh=Math.min(128,h-y0);out.push(0x1d,0x76,0x30,0,hb&255,hb>>8,bh&255,bh>>8);
-for(let y=y0;y<y0+bh;y++)for(let b=0;b<hb;b++){let by=0;for(let i=0;i<8;i++){const p=(y*w+b*8+i)*4;if((d[p]*.3+d[p+1]*.59+d[p+2]*.11)<140)by|=128>>i}out.push(by)}}
-out.push(0x1b,0x64,cut?5:3);if(cut)out.push(0x1d,0x56,0x42,0);return new Uint8Array(out)}
+function escpos(c,cut){const w=c.width,hb=w/8,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,out=[0x1b,0x40];
+const px=(x,y)=>{if(y>=h)return 0;const p=(y*w+x)*4;return(d[p]*.3+d[p+1]*.59+d[p+2]*.11)<140?1:0};
+if(S.imode=='star'){out.push(0x1b,0x33,24);for(let y0=0;y0<h;y0+=24){out.push(0x1b,0x2a,33,w&255,w>>8);for(let x=0;x<w;x++)for(let k=0;k<3;k++){let by=0;for(let i=0;i<8;i++)by|=px(x,y0+k*8+i)<<(7-i);out.push(by)}out.push(10)}out.push(0x1b,0x32)}
+else for(let y0=0;y0<h;y0+=32){const bh=Math.min(32,h-y0);out.push(0x1d,0x76,0x30,0,hb&255,hb>>8,bh&255,bh>>8);for(let y=y0;y<y0+bh;y++)for(let b=0;b<hb;b++){let by=0;for(let i=0;i<8;i++)by|=px(b*8+i,y)<<(7-i);out.push(by)}}
+out.push(0x1b,0x64,4);if(cut)out.push(0x1d,0x56,0x42,0);return new Uint8Array(out)}
 
 // ---------- connection ----------
-let dev,chr,ws;const SV=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ffe5-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000ff80-0000-1000-8000-00805f9b34fb','0000ffb0-0000-1000-8000-00805f9b34fb'];let sp,sw;
+let dev,chr,ws;const SV=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ffe5-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000ff80-0000-1000-8000-00805f9b34fb','0000ffb0-0000-1000-8000-00805f9b34fb','0000ff12-0000-1000-8000-00805f9b34fb','0000fe00-0000-1000-8000-00805f9b34fb','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f','0000ffc0-0000-1000-8000-00805f9b34fb','0000ffd0-0000-1000-8000-00805f9b34fb','0000ff10-0000-1000-8000-00805f9b34fb'];let sp,sw;
 const on=()=>S.mode=='raw'||!!sw||!!(chr&&dev?.gatt?.connected)||(ws&&ws.readyState==1);
 function stat(t){$('#dot').className='dot'+(on()?' ok':'');$('#stx').textContent=t||(S.mode=='raw'?'RawBT mode: no pairing needed here':on()?'Connected'+(sw?' (serial)':dev?': '+dev.name:' (bridge)'):'Not connected')}
+const SKIP=['00001800','00001801','0000180a','0000180f','0000fe59'];
+async function bleLink(){const g=await dev.gatt.connect();chr=null;let sc=-1;for(const sv of await g.getPrimaryServices()){if(SKIP.some(u=>sv.uuid.startsWith(u)))continue;let cs=[];try{cs=await sv.getCharacteristics()}catch(e){}for(const ch of cs){const p=ch.properties;if(!(p.write||p.writeWithoutResponse))continue;const v=(p.writeWithoutResponse?2:0)+(SV.includes(sv.uuid)?4:0);if(v>sc){chr=ch;sc=v}}}if(!chr)throw Error('No writable channel found. Classic-only printer? Use RawBT or Serial mode, or enter the printer BLE service UUID.')}
+let CH=0;const sl=t=>new Promise(r=>setTimeout(r,t));
+async function bleWrite(b){let n=CH||180;for(let i=0;i<b.length;){const q=b.slice(i,i+n);try{if(chr.properties.writeWithoutResponse)await chr.writeValueWithoutResponse(q);else await chr.writeValue(q);i+=q.length;await sl(n>100?30:15)}catch(e){if(n>20){n=n>100?100:n>60?60:20;CH=n;await sl(80)}else throw e}}}
 async function connect(){try{stat('Connecting...');
 if(S.mode=='ws'){ws=new WebSocket(S.bridge);ws.binaryType='arraybuffer';await new Promise((ok,no)=>{ws.onopen=ok;ws.onerror=()=>no(Error('Bridge not reachable at '+S.bridge))});ws.onclose=()=>{ws=null;stat()}}
 else if(S.mode=='serial'){if(!navigator.serial)throw Error('Web Serial not supported. Use desktop Chrome/Edge, pair the printer in system Bluetooth first.');sp=await navigator.serial.requestPort();await sp.open({baudRate:115200,bufferSize:4096});sw=sp.writable.getWriter()}
 else if(S.mode=='raw'){}
 else{if(!navigator.bluetooth)throw Error('Web Bluetooth not supported here. Use Chrome/Edge on HTTPS, or the bridge mode.');
 dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[...SV,...($('#uuid').value.trim()?[$('#uuid').value.trim().toLowerCase()]:[])]});dev.addEventListener('gattserverdisconnected',()=>{chr=null;stat()});
-const g=await dev.gatt.connect();chr=null;for(const sv of await g.getPrimaryServices()){for(const ch of await sv.getCharacteristics())if(ch.properties.write||ch.properties.writeWithoutResponse){chr=ch;break}if(chr)break}
-if(!chr)throw Error('No writable printer channel found (Classic-only printer? use the bridge)')}
+await bleLink()}
 stat()}catch(e){stat('Error: '+e.message)}}
 function disc(){try{sw&&sw.releaseLock();sp&&sp.close()}catch(e){}sw=sp=null;try{dev?.gatt?.connected&&dev.gatt.disconnect()}catch(e){}chr=null;ws?.close();ws=null;stat()}
 async function send(b){if(S.mode=='raw'){let t='';for(let i=0;i<b.length;i+=8192)t+=String.fromCharCode.apply(null,b.subarray(i,i+8192));location.href='rawbt:base64,'+btoa(t);return}
+if(S.mode=='ble'&&dev&&!dev.gatt.connected){try{await bleLink()}catch(e){}}
 if(!on())await connect();if(!on())return;
 if(sw){for(let i=0;i<b.length;i+=512){await sw.write(b.slice(i,i+512));await new Promise(r=>setTimeout(r,10))}return}
-if(ws)return ws.send(b);for(let i=0;i<b.length;i+=100){const p=b.slice(i,i+100);if(chr.properties.writeWithoutResponse)await chr.writeValueWithoutResponse(p);else await chr.writeValue(p);await new Promise(r=>setTimeout(r,25))}}
-async function printCanvas(c){stat('Printing...');try{await send(escpos(c));stat()}catch(e){stat('Print error: '+e.message)}}
+if(ws)return ws.send(b);await bleWrite(b)}
+async function printCanvas(c){stat('Printing...');try{await send(escpos(c,S.cut));stat();return 1}catch(e){stat('Print error: '+e.message)}}
 
 // ---------- UI ----------
 $$('nav button').forEach(b=>b.onclick=()=>{$$('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.s).classList.add('on');if(b.dataset.s=='pr')buildPr();refresh()});
-function inp(k,l,ta){const i=document.createElement('div');i.innerHTML=`<label>${l}</label><input data-k="${k}">`;const e=i.querySelector('input');e.value=S.vals[k]??'';e.oninput=()=>{S.vals[k]=e.value;refresh()};return i}
+function inp(k,l,ta){const i=document.createElement('div');i.innerHTML=`<label>${l}</label><input data-k="${k}">`;const e=i.querySelector('input');e.value=S.vals[k]??'';if(S.fields.some(f=>f.key==k&&(f.auto=='dev'||f.auto=='tran')))e.readOnly=true,e.style.background='#f3f3f3';e.oninput=()=>{S.vals[k]=e.value;refresh()};return i}
 const coForm=$('#coForm');COK.forEach(([k,l])=>coForm.append(inp(k,l)));
-$('#logo').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const m=Math.min(1,300/im.width),c=document.createElement('canvas');c.width=im.width*m;c.height=im.height*m;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);S.logo=c.toDataURL('image/png');loadLogo();save()};im.src=r.result};r.readAsDataURL(f)};
-$('#rmLogo').onclick=()=>{S.logo='';logoImg=null;save();refresh()};
 $('#saveCo').onclick=()=>{save();alert('Company details saved')};
 
 function allF(){$('#allF').innerHTML='<option value="">Select a field...</option>'+S.fields.map(f=>`<option value="${f.id}">${{t:'Top',m:'Mid',b:'Bottom'}[f.sec]}: ${f.label||f.key}${f.show?'':' (hidden)'}</option>`).join('')}
@@ -145,7 +149,7 @@ function panel(){const f=S.fields.find(f=>f.id==sel),p=$('#panel');if(!f){p.inne
 const txt=f.kind=='text'||f.kind=='line';
 p.innerHTML=`<b>${f.sec.toUpperCase()}: ${f.key}</b>`+(txt?`<label>Label</label><input id="e_l" value="${f.label.replace(/"/g,'&quot;')}"><label>Value (shared with same field in other sections)</label><textarea id="e_v" rows="2"></textarea>
 <div class="row"><div><label>Font size</label><input id="e_s" type="number" min="6" max="48" value="${f.size}"></div><div><label>Align</label><select id="e_a"><option value="l">Left</option><option value="c">Center</option><option value="r">Right</option></select></div>
-<div><label>Auto</label><select id="e_u"><option value="">None</option><option value="dt">Date &amp; time</option><option value="ticket">Ticket number</option><option value="tran">Transaction ID</option></select></div></div>
+<div><label>Auto</label><select id="e_u"><option value="">None</option><option value="dt">Date &amp; time</option><option value="ticket">Ticket number</option><option value="tran">Transaction ID</option><option value="dev">Device ID</option></select></div></div>
 <label><input type="checkbox" id="e_b"> Bold</label>`:'')+`<label><input type="checkbox" id="e_h"> Show</label>
 <button class="b" id="e_up">Move up</button><button class="b" id="e_dn">Move down</button>`+(f.custom?'<button class="b" id="e_x">Delete</button>':'');
 const g=id=>$(id);if(txt){g('#e_v').value=S.vals[f.key]??'';g('#e_a').value=f.al;g('#e_u').value=f.auto;g('#e_b').checked=!!f.b;
@@ -164,13 +168,14 @@ $('#resetT').onclick=()=>{if(confirm('Restore the original ticket layout?')){S.f
 const pf=$('#prForm');
 function buildPr(){pf.innerHTML='';const seen=new Set();S.fields.filter(f=>(f.kind=='text'||f.kind=='line')&&f.key!='dup'&&f.key!='head').forEach(f=>{if(seen.has(f.key))return;seen.add(f.key);pf.append(inp(f.key,f.label||COK.find(c=>c[0]==f.key)?.[1]||(f.key=='ticket'?'Ticket number':f.key=='plate'?'Vehicle registration / ID':f.key)))})}
 function pad(n){return String(n).padStart(2,'0')}
-function gen(){const d=new Date();S.counter++;S.fields.forEach(f=>{if(f.auto=='ticket')S.vals[f.key]=String(S.counter);if(f.auto=='tran')S.vals[f.key]=String(Math.floor(Math.random()*9e14+1e14));if(f.auto=='dt')S.vals[f.key]=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`});save();buildPr();refresh()}
+function rnd(p,n){let t=p;while(t.length<n)t+=Math.floor(Math.random()*10);return t}
+function gen(){const d=new Date();S.fields.forEach(f=>{const k=f.key;if(f.auto=='ticket')S.vals[k]=String(++S.counter);if(f.auto=='dev')S.vals[k]=rnd('86',15);if(f.auto=='tran')S.vals[k]=rnd('5',15);if(f.auto=='dt')S.vals[k]=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`});save();buildPr();refresh()}
 $('#gen').onclick=gen;
-$('#print').onclick=async()=>{save();const c=render();try{localStorage.last=JSON.stringify(S.vals)}catch(e){}await printCanvas(c)};
+$('#print').onclick=async()=>{save();const c=render();try{localStorage.last=JSON.stringify(S.vals)}catch(e){}if(await printCanvas(c))gen()};
 $('#reprint').onclick=async()=>{let l;try{l=JSON.parse(localStorage.last)}catch(e){}if(!l)return alert('No ticket printed yet');const cur=S.vals;S.vals=l;const c=render();S.vals=cur;await printCanvas(c)};
 $('#test').onclick=async()=>{const W=+S.paper,c=document.createElement('canvas');c.width=W;c.height=160;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,160);x.fillStyle='#000';x.font='bold 26px Arial';x.textAlign='center';x.fillText('TEST PRINT',W/2,30);x.font='16px Arial';x.fillText(W==384?'58 mm':'80 mm',W/2,70);x.lineWidth=2;x.strokeRect(2,2,W-4,150);await printCanvas(c)};
 $('#con').onclick=connect;$('#dis').onclick=disc;
 $('#mode').value=S.mode;if(S.mode=='raw')$('#dis').style.opacity=.5;$('#paper').value=S.paper;$('#bridge').value=S.bridge;
-$('#mode').onchange=e=>{disc();S.mode=e.target.value;save()};$('#paper').onchange=e=>{S.paper=+e.target.value;save();refresh()};$('#bridge').onchange=e=>{S.bridge=e.target.value;save()};
-allF();loadLogo();refresh();stat();
+$('#mode').onchange=e=>{disc();S.mode=e.target.value;save()};$('#imode').value=S.imode;$('#cut').checked=!!S.cut;$('#imode').onchange=e=>{S.imode=e.target.value;save()};$('#cut').onchange=e=>{S.cut=e.target.checked;save()};$('#paper').onchange=e=>{S.paper=+e.target.value;save();refresh()};$('#bridge').onchange=e=>{S.bridge=e.target.value;save()};
+allF();gen();stat();
 </script></body></html>
